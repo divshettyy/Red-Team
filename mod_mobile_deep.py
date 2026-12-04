@@ -27,6 +27,7 @@ import json
 import re
 import subprocess
 import shutil
+import socket
 import tempfile
 import base64
 import hashlib
@@ -219,7 +220,7 @@ class AndroidStaticAnalyzer:
                 name = match.group(0).decode('utf-8', errors='ignore')
                 if '.' in name and len(name) > 5:
                     return name
-        except:
+        except (UnicodeDecodeError, re.error):
             pass
         return "unknown"
 
@@ -231,7 +232,7 @@ class AndroidStaticAnalyzer:
                 perm = match.group(0).decode('utf-8')
                 if perm not in perms:
                     perms.append(perm)
-        except:
+        except (UnicodeDecodeError, re.error):
             pass
         return perms
 
@@ -306,9 +307,9 @@ class AndroidStaticAnalyzer:
                             aws_matches = re.findall(r'(AKIA[0-9A-Z]{16})', content)
                             secrets['aws_keys'].extend(aws_matches)
 
-                        except:
+                        except (OSError, KeyError, UnicodeDecodeError, zipfile.BadZipFile):
                             pass
-        except:
+        except (OSError, zipfile.BadZipFile):
             pass
 
         return secrets
@@ -337,9 +338,9 @@ class AndroidStaticAnalyzer:
                                 findings['okhttp_pinning'] = True
                             if b'X509TrustManager' in content:
                                 findings['custom_trust_manager'] = True
-                        except:
+                        except (OSError, KeyError, zipfile.BadZipFile):
                             pass
-        except:
+        except (OSError, zipfile.BadZipFile):
             pass
 
         return findings
@@ -368,9 +369,9 @@ class AndroidStaticAnalyzer:
                                     if pat in content:
                                         dangerous.append(category)
                                         break
-                        except:
+                        except (OSError, KeyError, zipfile.BadZipFile):
                             pass
-        except:
+        except (OSError, zipfile.BadZipFile):
             pass
 
         return list(set(dangerous))
@@ -416,10 +417,10 @@ class iOSStaticAnalyzer:
             # Check plist files
             for plist in self.app_bundle.rglob('*.plist'):
                 try:
-                    content = plist.read_text()
+                    content = plist.read_text(encoding='utf-8', errors='ignore')
                     api_matches = re.findall(r'([a-zA-Z0-9_\-]{20,})', content)
                     secrets['api_keys'].extend(api_matches)
-                except:
+                except OSError:
                     pass
 
             # Strings extraction from binary
@@ -435,7 +436,7 @@ class iOSStaticAnalyzer:
                         secrets['urls'].append(line)
                     if re.match(r'^-----BEGIN', line):
                         secrets['certificates'].append(line)
-        except:
+        except (OSError, subprocess.SubprocessError):
             pass
 
         return secrets
@@ -454,10 +455,10 @@ class iOSStaticAnalyzer:
         try:
             info_plist = self.app_bundle / 'Info.plist'
             if info_plist.exists():
-                content = info_plist.read_text()
+                content = info_plist.read_text(encoding='utf-8', errors='ignore')
                 if 'NSAppTransportSecurity' in content:
                     findings['app_transport_security'] = 'configured'
-        except:
+        except OSError:
             pass
 
         return findings
@@ -484,7 +485,7 @@ class iOSStaticAnalyzer:
                 for pattern, desc in patterns:
                     if pattern in content:
                         dangerous.append(desc)
-        except:
+        except OSError:
             pass
 
         return list(set(dangerous))
@@ -521,9 +522,11 @@ class FridaRuntimeAnalyzer:
             'error': '',
         }
 
+        script_file = None
+        proc = None
         try:
             # Write script to temp file
-            with tempfile.NamedTemporaryFile(mode='w', suffix='.js', delete=False) as f:
+            with tempfile.NamedTemporaryFile(mode='w', suffix='.js', delete=False, encoding='utf-8') as f:
                 f.write(script_code)
                 script_file = f.name
 
@@ -547,12 +550,19 @@ class FridaRuntimeAnalyzer:
             result['error'] = stderr
             result['success'] = proc.returncode == 0
 
-            os.unlink(script_file)
-
         except subprocess.TimeoutExpired:
+            if proc is not None:
+                proc.kill()
+                proc.communicate()
             result['error'] = 'Frida injection timeout'
         except Exception as e:
             result['error'] = str(e)
+        finally:
+            if script_file and os.path.exists(script_file):
+                try:
+                    os.unlink(script_file)
+                except OSError:
+                    pass
 
         return result
 
@@ -566,7 +576,7 @@ class FridaRuntimeAnalyzer:
             }
             """
             return self.attach_and_inject('enum_modules', script)
-        except:
+        except Exception:
             return {'success': False, 'error': 'Failed to enumerate modules'}
 
     def dump_memory(self, address: str, size: int = 256) -> bytes:
@@ -579,7 +589,7 @@ class FridaRuntimeAnalyzer:
             """
             result = self.attach_and_inject('memory_dump', script)
             return result.get('output', '')
-        except:
+        except Exception:
             return b''
 
     def hook_method(self, class_name: str, method_name: str) -> Dict[str, Any]:
@@ -616,7 +626,6 @@ class MobileAPITester:
 
         # Simple pcap parser (in production, use dpkt or scapy)
         try:
-            import socket
             with open(pcap_file, 'rb') as f:
                 pcap_data = f.read()
                 # Look for HTTP headers
@@ -627,7 +636,7 @@ class MobileAPITester:
                         'method': method,
                         'path': path,
                     })
-        except:
+        except (OSError, UnicodeDecodeError):
             pass
 
         self.requests = requests
@@ -650,7 +659,7 @@ class MobileAPITester:
             req.add_header('Authorization', '')
             resp = urllib.request.urlopen(req, timeout=5)
             findings['empty_auth'] = resp.status == 200
-        except:
+        except Exception:
             pass
 
         # Test 2: Null/None auth
@@ -659,7 +668,7 @@ class MobileAPITester:
             req.add_header('Authorization', 'null')
             resp = urllib.request.urlopen(req, timeout=5)
             findings['null_auth'] = resp.status == 200
-        except:
+        except Exception:
             pass
 
         return findings

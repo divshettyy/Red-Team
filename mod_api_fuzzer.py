@@ -252,7 +252,7 @@ class PayloadLibraryLoader:
         for filename, vuln_type in mapping.items():
             filepath = self.payload_dir / filename
             if filepath.exists():
-                with open(filepath, 'r') as f:
+                with open(filepath, 'r', encoding='utf-8') as f:
                     # Filter comments and empty lines
                     payloads = [
                         line.strip()
@@ -293,8 +293,11 @@ class APIEndpointDiscovery:
             return []
 
         try:
-            with open(swagger_path, 'r') as f:
-                spec = yaml.safe_load(f) or json.load(open(swagger_path, 'r'))
+            with open(swagger_path, 'r', encoding='utf-8') as f:
+                content = f.read()
+            spec = yaml.safe_load(content)
+            if not isinstance(spec, dict):
+                spec = json.loads(content)
 
             paths = spec.get('paths', {})
             for path, methods in paths.items():
@@ -966,7 +969,7 @@ def cmd_api_fuzz(args, console) -> None:
             if args.output:
                 output_format = args.output.split('.')[-1] or 'json'
                 export = orchestrator.export_findings(output_format)
-                with open(args.output, 'w') as f:
+                with open(args.output, 'w', encoding='utf-8') as f:
                     f.write(export)
                 console.print(f"[green]Findings exported to {args.output}[/green]")
 

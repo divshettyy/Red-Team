@@ -21,7 +21,7 @@ import sys
 import json
 import pytest
 from pathlib import Path
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from unittest.mock import Mock, patch, MagicMock
 from io import StringIO
 
@@ -72,7 +72,7 @@ def sample_exploit_repo() -> ExploitRepo:
         name="sqli-exploit",
         stars=150,
         language="Python",
-        updated_at=datetime.utcnow().isoformat(),
+        updated_at=datetime.now(timezone.utc).isoformat(),
         description="Advanced SQL injection toolkit",
         tags=["sqli", "database", "exploit"],
     )
@@ -86,7 +86,7 @@ def sample_cve() -> CVEPattern:
         title="Remote Code Execution in Web Framework",
         description="A remote code execution vulnerability in template engine",
         cvss_score=9.0,
-        published_date=datetime.utcnow().isoformat(),
+        published_date=datetime.now(timezone.utc).isoformat(),
         vuln_type="rce",
         affected_products=["Django", "Flask"],
         attack_vector="NETWORK",

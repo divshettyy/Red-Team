@@ -35,7 +35,7 @@ import tempfile
 import hashlib
 import base64
 from typing import Optional, Dict, Any, List, Tuple, Set
-from datetime import datetime, timedelta
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from dataclasses import dataclass, field, asdict
 from collections import defaultdict, Counter
@@ -136,8 +136,8 @@ class VulnerabilityPattern:
     validation_count: int = 0
 
     # Timestamps
-    discovered_at: str = field(default_factory=lambda: datetime.utcnow().isoformat())
-    last_updated: str = field(default_factory=lambda: datetime.utcnow().isoformat())
+    discovered_at: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
+    last_updated: str = field(default_factory=lambda: datetime.now(timezone.utc).isoformat())
 
     # Exploitation metadata
     exploitation_difficulty: str = "medium"  # easy, medium, hard
@@ -251,7 +251,7 @@ class GitHubExploitScanner:
             return []
 
         repos = []
-        cutoff_date = (datetime.utcnow() - timedelta(days=days_back)).isoformat()
+        cutoff_date = (datetime.now(timezone.utc) - timedelta(days=days_back)).strftime("%Y-%m-%dT%H:%M:%S")
 
         # Build search query with filters
         search_query = f"{query} stars:>={GITHUB_STARS_MIN} pushed:>{cutoff_date}"
@@ -338,7 +338,7 @@ class CVEPatternMatcher:
             return []
 
         cves = []
-        cutoff_date = (datetime.utcnow() - timedelta(days=days_back)).isoformat()
+        cutoff_date = (datetime.now(timezone.utc) - timedelta(days=days_back)).strftime("%Y-%m-%dT%H:%M:%S")
 
         try:
             # NVD API v2.0 limit: 5 requests/30 seconds without API key
@@ -848,7 +848,7 @@ class ZerodayMiner:
         """Execute complete zeroday discovery pipeline."""
 
         results = {
-            "timestamp": datetime.utcnow().isoformat(),
+            "timestamp": datetime.now(timezone.utc).isoformat(),
             "patterns_discovered": 0,
             "novel_patterns": 0,
             "patterns": [],

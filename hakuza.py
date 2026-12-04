@@ -23,9 +23,12 @@ import xml.etree.ElementTree as ET
 import argparse
 import yaml
 import threading
-from datetime import datetime
+from datetime import datetime, timezone
 from pathlib import Path
-from typing import Optional
+from typing import TYPE_CHECKING, Optional
+
+if TYPE_CHECKING:
+    import anthropic
 from rich.console import Console
 from rich.table import Table
 from rich.panel import Panel
@@ -1784,7 +1787,7 @@ def cmd_recon(args, console: Console) -> None:
     recon_dir = eng_dir / "recon"
     recon_dir.mkdir(parents=True, exist_ok=True)
 
-    timestamp = datetime.utcnow().strftime("%Y%m%d_%H%M%S")
+    timestamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
 
     console.print(
         Panel(
@@ -2358,7 +2361,7 @@ def cmd_scan(args, console: Console) -> None:
     artifacts_dir = eng_dir / "artifacts"
     artifacts_dir.mkdir(parents=True, exist_ok=True)
 
-    timestamp = datetime.utcnow().strftime("%Y%m%d_%H%M%S")
+    timestamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
 
     console.print(
         Panel(
@@ -2562,6 +2565,9 @@ def cmd_autopilot(args, console: Console) -> None:
     if mod_recon_plus is not None:
         phases.append(("wayback", mod_recon_plus.cmd_wayback, argparse.Namespace(domain=None, filter="all", save=True)))
         phases.append(("secrets", mod_recon_plus.cmd_secrets, argparse.Namespace(url=target_override, js_only=False, deep=(profile == "full"))))
+    else:
+        phases.append(("wayback", cmd_wayback, argparse.Namespace(domain=None, filter="all", save=True)))
+        phases.append(("secrets", cmd_secrets, argparse.Namespace(url=target_override, js_only=False, deep=(profile == "full"))))
     if not skip_scan:
         phases.append(("scan", cmd_scan, argparse.Namespace(target=target_override, profile=profile, nuclei_tags=None)))
     if have_ai:
@@ -2616,15 +2622,15 @@ def cmd_autopilot(args, console: Console) -> None:
 
     eng_dir = ENGAGEMENTS_DIR / eng["name"]
     eng_dir.mkdir(parents=True, exist_ok=True)
-    run_log_path = eng_dir / f"autopilot_run_{datetime.utcnow().strftime('%Y%m%d_%H%M%S')}.json"
-    with open(run_log_path, "w") as f:
+    run_log_path = eng_dir / f"autopilot_run_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}.json"
+    with open(run_log_path, "w", encoding="utf-8") as f:
         json.dump(
             {
                 "engagement": eng["name"],
                 "target": primary_target,
                 "profile": profile,
                 "ai_enabled": have_ai,
-                "started_utc": datetime.utcfromtimestamp(total_start).isoformat(),
+                "started_utc": datetime.fromtimestamp(total_start, tz=timezone.utc).isoformat(),
                 "total_seconds": total_elapsed,
                 "phases": results,
                 "final_findings": counts,
@@ -4287,7 +4293,9 @@ def cmd_config(args, console):
             console.print("[red]Usage:[/red] hakuza config --set key=value")
             sys.exit(1)
         key, _, val = set_val.partition("=")
-        save_config(key.strip(), val.strip())
+        cfg = load_config()
+        cfg[key.strip()] = val.strip()
+        save_config(cfg)
         console.print(f"[green]Config updated:[/green] {key.strip()} = {val.strip()}")
         return
 
@@ -4700,6 +4708,35 @@ def build_parser() -> argparse.ArgumentParser:
     # --- recon-plus module: wayback, secrets, fuzz, wizard, scope, config ---
     if mod_recon_plus is not None:
         mod_recon_plus.register_argparse(sub)
+    else:
+        p_wayback = sub.add_parser("wayback", help="Mine historical URLs via waybackurls / gau / katana")
+        p_wayback.add_argument("--domain", default=None, help="Domain override (default: engagement target)")
+        p_wayback.add_argument("--filter", choices=["endpoints", "params", "secrets", "all"], default="all", help="Filter mode")
+        p_wayback.add_argument("--save", action="store_true", help="Save URLs to engagement recon dir")
+
+        p_secrets = sub.add_parser("secrets", help="Hunt for exposed secrets in JS, .git, .env, backups")
+        p_secrets.add_argument("--url", default=None, help="Target URL override")
+        p_secrets.add_argument("--js-only", dest="js_only", action="store_true", help="Scan JS files only")
+        p_secrets.add_argument("--deep", action="store_true", help="Enable deep secret checks")
+
+        p_fuzz = sub.add_parser("fuzz", help="Smart directory, parameter, API, or vhost fuzzing")
+        p_fuzz.add_argument("--url", default=None, help="Target URL override")
+        p_fuzz.add_argument("--mode", choices=["dirs", "params", "api", "vhosts"], default="dirs", help="Fuzz mode")
+        p_fuzz.add_argument("--wordlist", default=None, help="Custom wordlist path")
+        p_fuzz.add_argument("--threads", type=int, default=50, help="Fuzzing threads (default: 50)")
+
+        sub.add_parser("wizard", help="Interactive guided engagement walkthrough")
+
+        p_scope = sub.add_parser("scope", help="Manage engagement scope")
+        p_scope.add_argument("--add", default=None, metavar="URL", help="Add in-scope target")
+        p_scope.add_argument("--check", default=None, metavar="URL", help="Check if URL is in scope")
+        p_scope.add_argument("--list", action="store_true", help="List scope entries")
+        p_scope.add_argument("--from-file", dest="from_file", default=None, metavar="FILE", help="Load scope from file")
+
+        p_config = sub.add_parser("config", help="View or update HAKUZA configuration")
+        p_config.add_argument("--show", action="store_true", help="Display current config")
+        p_config.add_argument("--set", default=None, metavar="KEY=VALUE", help="Set a config key")
+        p_config.add_argument("--init", action="store_true", help="Run interactive configuration wizard")
 
     # --- active module: live differential response testing ---
     if mod_active is not None:
@@ -4735,6 +4772,38 @@ def build_parser() -> argparse.ArgumentParser:
     p_orch.add_argument("--max-iterations", "-i", type=int, default=10, help="Max iterations (default: 10)")
     p_orch.add_argument("--dry-run", action="store_true", help="Plan only, don't execute")
     p_orch.set_defaults(func=cmd_orchestrate)
+
+    if cmd_poc_generate is not None:
+        p_pocgen = sub.add_parser(
+            "poc-generate",
+            help="Generate PoC for a specific finding",
+            description="Use Claude to generate a standalone, reproducible PoC",
+        )
+        p_pocgen.add_argument("--finding-id", "-f", required=True, help="Finding ID")
+        p_pocgen.add_argument("--engagement", "-e", help="Engagement ID")
+        p_pocgen.add_argument("--no-ai", action="store_true", help="Skip AI generation")
+        p_pocgen.add_argument("--skip-validation", action="store_true", help="Skip validation")
+
+    if cmd_poc_batch is not None:
+        p_pocbatch = sub.add_parser(
+            "poc-batch",
+            help="Batch-generate PoCs for all findings in an engagement",
+            description="Generate PoCs for all open findings (or a specific severity)",
+        )
+        p_pocbatch.add_argument("--engagement", "-e", help="Engagement ID")
+        p_pocbatch.add_argument("--severity", "-s", help="Filter by severity (critical, high, etc.)")
+        p_pocbatch.add_argument("--no-ai", action="store_true", help="Skip AI generation")
+        p_pocbatch.add_argument("--skip-validation", action="store_true", help="Skip validation")
+
+    if cmd_master_orchestrate is not None:
+        p_master = sub.add_parser(
+            "master-orchestrate",
+            help="Run full autonomous red-team engagement (all phases)",
+            description="Orchestrates planning, Fireteam waves, technique execution, PoC generation, attack-graph enrichment, and reporting",
+        )
+        p_master.add_argument("--engagement", "-e", help="Engagement name (default: current)")
+        p_master.add_argument("--max-waves", type=int, default=5, help="Max Fireteam waves (default: 5)")
+        p_master.add_argument("--autonomous", action="store_true", help="Run fully autonomous (no approval gates)")
 
     return parser
 
@@ -4867,7 +4936,14 @@ def main():
             "config":  mod_recon_plus.cmd_config,
         })
     else:
-        dispatch["config"] = cmd_config
+        dispatch.update({
+            "wayback": cmd_wayback,
+            "secrets": cmd_secrets,
+            "fuzz":    cmd_fuzz,
+            "wizard":  cmd_wizard,
+            "scope":   cmd_scope,
+            "config":  cmd_config,
+        })
 
     if mod_active is not None:
         dispatch["active"] = mod_active.cmd_active
@@ -5361,17 +5437,17 @@ def cmd_ad(args, console) -> None:
     # Save to file if requested
     # ------------------------------------------------------------------
     if do_save and response:
-        ts = datetime.utcnow().strftime("%Y%m%d_%H%M%S")
+        ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
         eng_dir = HAKUZA_DIR / "engagements" / eng["name"]
         reports_dir = eng_dir / "reports"
         reports_dir.mkdir(parents=True, exist_ok=True)
         out_path = reports_dir / f"ad_playbook_{ts}.md"
         header = (
             f"# AD Pentest Playbook — {eng['name']}\n"
-            f"**Date:** {datetime.utcnow().strftime('%Y-%m-%d %H:%M UTC')}\n"
+            f"**Date:** {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}\n"
             f"**DC:** {dc_ip}  |  **Domain:** {domain}\n\n---\n\n"
         )
-        out_path.write_text(header + response)
+        out_path.write_text(header + response, encoding="utf-8")
         console.print(f"\n[green]Playbook saved:[/green] {out_path}")
 
     # ------------------------------------------------------------------
@@ -5880,17 +5956,17 @@ def cmd_network(args, console) -> None:
     # Save to file
     # ------------------------------------------------------------------
     if do_save and response:
-        ts = datetime.utcnow().strftime("%Y%m%d_%H%M%S")
+        ts = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
         eng_dir = HAKUZA_DIR / "engagements" / eng["name"]
         reports_dir = eng_dir / "reports"
         reports_dir.mkdir(parents=True, exist_ok=True)
         out_path = reports_dir / f"network_playbook_{ts}.md"
         header = (
             f"# Network Pentest Playbook — {eng['name']}\n"
-            f"**Date:** {datetime.utcnow().strftime('%Y-%m-%d %H:%M UTC')}\n"
+            f"**Date:** {datetime.now(timezone.utc).strftime('%Y-%m-%d %H:%M UTC')}\n"
             f"**Range:** {cidr_range}  |  **Profile:** {profile}\n\n---\n\n"
         )
-        out_path.write_text(header + response)
+        out_path.write_text(header + response, encoding="utf-8")
         console.print(f"\n[green]Playbook saved:[/green] {out_path}")
 
     # ------------------------------------------------------------------
@@ -8239,8 +8315,8 @@ SVG charts, risk gauge, collapsible finding cards, and print-ready layout.
 Divith D Shetty | CEH · CRTP · CAISP | Alvarez & Marsal
 """
 
-
-import markdown2
+# markdown2 is imported lazily in _build_html_report so CLI startup does not
+# fail when HTML rendering dependencies are absent.
 
 # ---------------------------------------------------------------------------
 # Imported from hakuza.py at runtime (available in merged namespace):
@@ -8674,12 +8750,16 @@ def _generate_hakuza_html_report(
     c_low  = counts.get("low", 0)
     c_info = counts.get("informational", 0)
 
-    # Convert markdown body to HTML using markdown2
-    md_html = markdown2.markdown(
-        markdown_content or "",
-        extras=["fenced-code-blocks", "tables", "header-ids",
-                "break-on-newline", "strike", "code-friendly"],
-    )
+    # Convert markdown body to HTML using markdown2 (graceful fallback if missing)
+    try:
+        import markdown2
+        md_html = markdown2.markdown(
+            markdown_content or "",
+            extras=["fenced-code-blocks", "tables", "header-ids",
+                    "break-on-newline", "strike", "code-friendly"],
+        )
+    except ImportError:
+        md_html = f"<pre>{html.escape(markdown_content or '')}</pre>"
 
     # Build finding cards HTML
     finding_cards = "\n".join(
@@ -10708,13 +10788,8 @@ def _n(attr):
 
 
 # ---------------------------------------------------------------------------
-# Shared helpers
+# Shared helpers (resolved directly from module scope; do not shadow core defs)
 # ---------------------------------------------------------------------------
-
-def _require_engagement(console):
-    """Delegate to hakuza._require_engagement."""
-    return _n("_require_engagement")(console)
-
 
 def _get_client_or_none():
     return _n("get_client_or_none")()
@@ -10746,10 +10821,6 @@ def _run_tool(cmd, timeout=120, input_data=None):
 
 def _check_tools():
     return _n("check_tools")()
-
-
-def _extract_domain(target):
-    return _n("_extract_domain")(target)
 
 
 # Rich helpers resolved lazily
@@ -10973,7 +11044,7 @@ def cmd_wayback(args, console) -> None:
     eng_dir = _n("ENGAGEMENTS_DIR") / eng["name"]
     recon_dir = eng_dir / "recon"
     recon_dir.mkdir(parents=True, exist_ok=True)
-    timestamp = datetime.utcnow().strftime("%Y%m%d_%H%M%S")
+    timestamp = datetime.now(timezone.utc).strftime("%Y%m%d_%H%M%S")
 
     console.print(
         Panel(
@@ -12160,10 +12231,10 @@ def load_techniques() -> List[Dict[str, Any]]:
         console.print(f"[yellow]Warning: {TECHNIQUES_FILE} not found[/yellow]")
         return []
 
-    with open(TECHNIQUES_FILE, 'r') as f:
+    with open(TECHNIQUES_FILE, 'r', encoding='utf-8') as f:
         data = yaml.safe_load(f)
 
-    _techniques_cache = data.get("techniques", [])
+    _techniques_cache = (data or {}).get("techniques", [])
     return _techniques_cache
 
 
@@ -12459,50 +12530,23 @@ def _n(attr):
     return getattr(hakuza, attr)
 
 
-# Global console and other required references
+# Console initialization for orchestration loop
 console = None
-Confirm = None
-SYSTEM_PROMPT = """You are HAKUZA, an autonomous penetration testing orchestrator."""
 
 
 def _init_globals():
-    """Initialize global references from hakuza on first use."""
-    global console, Confirm, SYSTEM_PROMPT
+    """Initialize console reference on first use."""
+    global console
     if console is None:
         try:
             from rich.console import Console
-            from rich.prompt import Confirm as RichConfirm
             console = Console()
-            Confirm = RichConfirm
         except ImportError:
-            import sys
             class SimpleConsole:
                 def print(self, msg):
                     print(msg)
-            class SimpleConfirm:
-                @staticmethod
-                def ask(msg):
-                    return input(f"{msg} (y/n): ").lower().startswith('y')
             console = SimpleConsole()
-            Confirm = SimpleConfirm
     return console
-
-
-# Wrapper functions for hakuza module dependencies
-def get_engagement(name: str = None) -> Optional[Dict[str, Any]]:
-    """Wrapper for hakuza.get_engagement()."""
-    try:
-        return _n("get_engagement")(name)
-    except Exception:
-        return None
-
-
-def list_findings(engagement_id: str, severity_filter: str = None) -> List[Dict]:
-    """Wrapper for hakuza.list_findings()."""
-    try:
-        return _n("list_findings")(engagement_id, severity_filter)
-    except Exception:
-        return []
 
 
 def build_orchestration_prompt(engagement: Dict[str, Any], findings: List[Dict[str, Any]],
@@ -12579,7 +12623,7 @@ def run_orchestration_loop(engagement_name: str, depth: int = 5, max_iterations:
     console.print(f"Depth: {depth} | Max iterations: {max_iterations}")
     console.print("─" * 80)
 
-    client = anthropic.Anthropic()
+    client = get_client()
 
     for iteration in range(max_iterations):
         console.print(f"\n[bold]Iteration {iteration + 1}/{max_iterations}[/bold]")

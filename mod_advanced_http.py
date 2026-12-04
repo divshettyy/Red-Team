@@ -591,7 +591,7 @@ class HTTPSplittingTester:
                         )
                         self.findings.append(finding)
                         return finding
-                except:
+                except Exception:
                     pass
         except Exception as e:
             pass
@@ -1160,8 +1160,8 @@ class PayloadGenerator:
         """Generate HTTP/2 pseudo-header manipulation payloads"""
         return [
             {":path": "/ ", ":authority": "target.com"},  # Trailing space
-            {":path": "/", ":method": "GET", ":method": "POST"},  # Duplicate
-            {":scheme": "https", ":scheme": "http"},  # Conflicting schemes
+            {":path": "/", ":method": "GET ", ":authority": "target.com"},  # Malformed method
+            {":scheme": "https", ":authority": "target.com:80", ":path": "/"},  # Scheme/port mismatch
             {":path": "", ":method": "GET"},  # Empty path
         ]
 

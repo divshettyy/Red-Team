@@ -5,9 +5,26 @@ Provides technique lookup, filtering, and orchestration hints
 """
 
 import yaml
-import json
 from pathlib import Path
 from typing import Optional, List, Dict, Any
+
+try:
+    from rich.console import Console
+    console = Console()
+except ImportError:  # pragma: no cover
+    class _SimpleConsole:
+        def print(self, *args, **kwargs):
+            print(*args)
+    console = _SimpleConsole()
+
+SEV_COLORS = {
+    "critical": "bold red",
+    "high": "bold orange3",
+    "medium": "bold yellow",
+    "low": "bold green",
+    "informational": "bold blue",
+    "info": "bold blue",
+}
 
 TECHNIQUES_FILE = Path(__file__).parent / "techniques.yaml"
 
@@ -25,10 +42,10 @@ def load_techniques() -> List[Dict[str, Any]]:
         console.print(f"[yellow]Warning: {TECHNIQUES_FILE} not found[/yellow]")
         return []
 
-    with open(TECHNIQUES_FILE, 'r') as f:
+    with open(TECHNIQUES_FILE, 'r', encoding='utf-8') as f:
         data = yaml.safe_load(f)
 
-    _techniques_cache = data.get("techniques", [])
+    _techniques_cache = (data or {}).get("techniques", [])
     return _techniques_cache
 
 
@@ -63,12 +80,13 @@ def get_technique_summary(technique: Dict[str, Any]) -> str:
     return f"{technique.get('id'):25} {technique.get('name'):40} [{technique.get('severity', 'unknown').upper():8}]"
 
 
-def cmd_list_techniques(args) -> None:
+def cmd_list_techniques(args, console_arg=None) -> None:
     """List all loaded techniques with optional filtering."""
+    out = console_arg or console
     techniques = load_techniques()
 
     if not techniques:
-        console.print("[red]No techniques loaded[/red]")
+        out.print("[red]No techniques loaded[/red]")
         return
 
     # Filter by tags if provided
@@ -79,69 +97,70 @@ def cmd_list_techniques(args) -> None:
     if args.severity:
         techniques = find_techniques_by_severity(args.severity.lower())
 
-    console.print(f"\n[bold cyan]Loaded Techniques ({len(techniques)})[/bold cyan]")
-    console.print("─" * 100)
-    console.print(f"{'Technique ID':<25} {'Name':<40} {'Severity':<10}")
-    console.print("─" * 100)
+    out.print(f"\n[bold cyan]Loaded Techniques ({len(techniques)})[/bold cyan]")
+    out.print("─" * 100)
+    out.print(f"{'Technique ID':<25} {'Name':<40} {'Severity':<10}")
+    out.print("─" * 100)
 
     for t in techniques:
         severity_color = SEV_COLORS.get(t.get("severity", "info"), "blue")
         severity_badge = f"[{severity_color}]{t.get('severity', 'info').upper()}[/{severity_color}]"
-        console.print(
+        out.print(
             f"{t.get('id', 'unknown'):<25} "
             f"{t.get('name', 'unknown'):<40} "
             f"{severity_badge}"
         )
 
-    console.print()
+    out.print()
 
 
-def cmd_show_technique(args) -> None:
+def cmd_show_technique(args, console_arg=None) -> None:
     """Display detailed information about a specific technique."""
+    out = console_arg or console
     technique = get_technique_by_id(args.technique_id)
 
     if not technique:
-        console.print(f"[red]Technique '{args.technique_id}' not found[/red]")
+        out.print(f"[red]Technique '{args.technique_id}' not found[/red]")
         return
 
-    console.print()
-    console.print(f"[bold cyan]{technique.get('name')}[/bold cyan]")
-    console.print(f"[dim]ID: {technique.get('id')}[/dim]")
-    console.print()
+    out.print()
+    out.print(f"[bold cyan]{technique.get('name')}[/bold cyan]")
+    out.print(f"[dim]ID: {technique.get('id')}[/dim]")
+    out.print()
 
-    console.print(f"[bold]Description:[/bold]")
-    console.print(f"  {technique.get('description', 'N/A')}")
-    console.print()
+    out.print("[bold]Description:[/bold]")
+    out.print(f"  {technique.get('description', 'N/A')}")
+    out.print()
 
-    console.print(f"[bold]MITRE ATT&CK:[/bold]")
+    out.print("[bold]MITRE ATT&CK:[/bold]")
     for tid in technique.get("mitre", []):
-        console.print(f"  • {tid}")
-    console.print()
+        out.print(f"  • {tid}")
+    out.print()
 
-    console.print(f"[bold]Applicability Tags:[/bold]")
+    out.print("[bold]Applicability Tags:[/bold]")
     tags = technique.get("applicability_tags", [])
-    console.print(f"  {', '.join(tags) if tags else 'N/A'}")
-    console.print()
+    out.print(f"  {', '.join(tags) if tags else 'N/A'}")
+    out.print()
 
-    console.print(f"[bold]Prerequisites:[/bold]")
+    out.print("[bold]Prerequisites:[/bold]")
     reqs = technique.get("prerequisites", [])
     for req in reqs:
-        console.print(f"  • {req}")
-    console.print()
+        out.print(f"  • {req}")
+    out.print()
 
-    console.print(f"[bold]Procedure:[/bold]")
-    console.print(f"  {technique.get('procedure', 'N/A')}")
-    console.print()
+    out.print("[bold]Procedure:[/bold]")
+    out.print(f"  {technique.get('procedure', 'N/A')}")
+    out.print()
 
-    console.print(f"[bold]Expected Artifacts:[/bold]")
+    out.print("[bold]Expected Artifacts:[/bold]")
     artifacts = technique.get("expected_artifacts", [])
     for art in artifacts:
-        console.print(f"  • {art}")
-    console.print()
+        out.print(f"  • {art}")
+    out.print()
 
     severity_color = SEV_COLORS.get(technique.get("severity", "info"), "blue")
-    console.print(f"[bold]Severity:[/bold] [{severity_color}]{technique.get('severity', 'unknown').upper()}[/{severity_color}]")
-    console.print()
+    out.print(f"[bold]Severity:[/bold] [{severity_color}]{technique.get('severity', 'unknown').upper()}[/{severity_color}]")
+    out.print()
 
 
 # ─────────────────────────────────────────────────────────────────────────────

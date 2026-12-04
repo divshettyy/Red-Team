@@ -875,7 +875,7 @@ class FalsePositiveEliminator:
             try:
                 json.loads(poc_output)
                 return True, "Valid JSON output"
-            except:
+            except (json.JSONDecodeError, TypeError, ValueError):
                 return False, "Expected JSON but output is not valid JSON"
 
         if expected_format == "rce":

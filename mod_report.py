@@ -6,13 +6,19 @@ SVG charts, risk gauge, collapsible finding cards, and print-ready layout.
 Divith D Shetty | CEH · CRTP · CAISP | Alvarez & Marsal
 """
 
+import html
 import json
 import math
 import re
 from datetime import datetime, timedelta
 from pathlib import Path
 
-import markdown2
+try:
+    from rich.panel import Panel
+    from rich.rule import Rule
+except ImportError:  # pragma: no cover
+    Panel = None
+    Rule = None
 
 # ---------------------------------------------------------------------------
 # Imported from hakuza.py at runtime (available in merged namespace):
@@ -446,12 +452,16 @@ def _generate_hakuza_html_report(
     c_low  = counts.get("low", 0)
     c_info = counts.get("informational", 0)
 
-    # Convert markdown body to HTML using markdown2
-    md_html = markdown2.markdown(
-        markdown_content or "",
-        extras=["fenced-code-blocks", "tables", "header-ids",
-                "break-on-newline", "strike", "code-friendly"],
-    )
+    # Convert markdown body to HTML using markdown2 (graceful fallback if missing)
+    try:
+        import markdown2
+        md_html = markdown2.markdown(
+            markdown_content or "",
+            extras=["fenced-code-blocks", "tables", "header-ids",
+                    "break-on-newline", "strike", "code-friendly"],
+        )
+    except ImportError:
+        md_html = f"<pre>{html.escape(markdown_content or '')}</pre>"
 
     # Build finding cards HTML
     finding_cards = "\n".join(

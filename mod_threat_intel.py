@@ -337,9 +337,9 @@ class EPSSPredictor:
             return {}
 
         try:
-            with open(EPSS_CACHE_PATH) as f:
+            with open(EPSS_CACHE_PATH, encoding="utf-8") as f:
                 return json.load(f)
-        except:
+        except (OSError, json.JSONDecodeError, ValueError):
             return {}
 
     @staticmethod
@@ -457,9 +457,9 @@ class CVSSEnricher:
             return {}
 
         try:
-            with open(CVE_CACHE_PATH) as f:
+            with open(CVE_CACHE_PATH, encoding="utf-8") as f:
                 return json.load(f)
-        except:
+        except (OSError, json.JSONDecodeError, ValueError):
             return {}
 
     @staticmethod
@@ -559,12 +559,12 @@ class AttackMarketplaceMonitor:
             return None
 
         try:
-            with open(MARKETPLACE_CACHE_PATH) as f:
+            with open(MARKETPLACE_CACHE_PATH, encoding="utf-8") as f:
                 cached = json.load(f)
                 cache_age = datetime.now(timezone.utc).timestamp() - cached.get("_fetched", 0)
                 if cache_age < CACHE_TTL["marketplace"]:
                     return cached
-        except:
+        except (OSError, json.JSONDecodeError, ValueError, TypeError, KeyError):
             pass
 
         return None

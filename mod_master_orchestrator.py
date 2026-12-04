@@ -5,9 +5,90 @@ Orchestrates: ReAct planning, Fireteam waves, technique execution, PoC generatio
 """
 
 import json
+from dataclasses import dataclass, field
 from typing import Dict, Any, List, Optional
 from datetime import datetime
-import anthropic
+
+try:
+    import anthropic
+    HAS_ANTHROPIC = True
+except ImportError:
+    anthropic = None
+    HAS_ANTHROPIC = False
+
+try:
+    from rich.console import Console
+    from rich.prompt import Confirm
+    console = Console()
+except ImportError:  # pragma: no cover
+    class _SimpleConsole:
+        def print(self, *args, **kwargs):
+            print(*args)
+
+    class _SimpleConfirm:
+        @staticmethod
+        def ask(msg, default=False):
+            return input(f"{msg} (y/n): ").lower().startswith("y")
+
+    console = _SimpleConsole()
+    Confirm = _SimpleConfirm
+
+
+def _hakuza():
+    """Lazy import of the hakuza module so this module is importable standalone."""
+    import importlib
+    return importlib.import_module("hakuza")
+
+
+def get_engagement(name: str = None) -> Optional[Dict[str, Any]]:
+    return _hakuza().get_engagement(name)
+
+
+def list_findings(engagement_id: str, severity_filter: str = None) -> List[Dict[str, Any]]:
+    return _hakuza().list_findings(engagement_id, severity_filter)
+
+
+def get_config_value(key: str, default=None):
+    return _hakuza().get_config_value(key, default)
+
+
+def get_db():
+    return _hakuza().get_db()
+
+
+@dataclass
+class WaveSpec:
+    """Specification for a parallel Fireteam reconnaissance wave."""
+    wave_id: str
+    concurrency: int = 3
+    angles: List[str] = field(default_factory=list)
+    timeout_seconds: int = 120
+
+
+@dataclass
+class WaveResult:
+    """Result returned by a Fireteam wave."""
+    wave_id: str
+    angle: str
+    findings: List[Dict[str, Any]] = field(default_factory=list)
+
+
+class FireteamCoordinator:
+    """Lightweight coordinator for parallel reconnaissance waves."""
+
+    def __init__(self, engagement_id: str, db_conn, engagement_name: str):
+        self.engagement_id = engagement_id
+        self.db = db_conn
+        self.engagement_name = engagement_name
+
+    def run_wave(self, wave: Any) -> List[WaveResult]:
+        if isinstance(wave, dict):
+            wave_id = wave.get("wave_id", "wave")
+            angles = wave.get("angles", [])
+        else:
+            wave_id = getattr(wave, "wave_id", "wave")
+            angles = getattr(wave, "angles", [])
+        return [WaveResult(wave_id=wave_id, angle=a) for a in angles]
 
 
 class MasterOrchestrator:
@@ -23,7 +104,7 @@ class MasterOrchestrator:
     6. **Reporting**: Compile findings, attack paths, remediation prioritization
     """
 
-    def __init__(self, engagement_id: str, engagement_name: str, db_conn, client: anthropic.Anthropic):
+    def __init__(self, engagement_id: str, engagement_name: str, db_conn, client: Any = None):
         self.engagement_id = engagement_id
         self.engagement_name = engagement_name
         self.db = db_conn
@@ -216,23 +297,31 @@ class MasterOrchestrator:
         return self.state
 
 
-def cmd_master_orchestrate(args) -> None:
+def cmd_master_orchestrate(args, console_arg=None) -> None:
     """
     Run full Master Orchestrator autonomous engagement.
     Entry point: `hakuza master-orchestrate [--autonomous] [--max-waves N]`
     """
+    out = console_arg or console
 
     engagement_name = args.engagement or get_config_value("current_engagement")
     if not engagement_name:
-        console.print("[red]No engagement selected[/red]")
+        out.print("[red]No engagement selected[/red]")
         return
 
     engagement = get_engagement(engagement_name)
     if not engagement:
-        console.print(f"[red]Engagement not found: {engagement_name}[/red]")
+        out.print(f"[red]Engagement not found: {engagement_name}[/red]")
         return
 
-    client = anthropic.Anthropic()
+    try:
+        client = _hakuza().get_client()
+    except Exception:
+        if not HAS_ANTHROPIC:
+            out.print("[red]anthropic package is required for master-orchestrate (pip install anthropic)[/red]")
+            return
+        client = anthropic.Anthropic()
+
     orchestrator = MasterOrchestrator(engagement["id"], engagement_name, get_db(), client)
 
     summary = orchestrator.execute_full_engagement(
@@ -240,14 +329,14 @@ def cmd_master_orchestrate(args) -> None:
         autonomous=args.autonomous or False,
     )
 
-    console.print("\n" + "=" * 80)
-    console.print("[bold cyan]Engagement Complete[/bold cyan]")
-    console.print(f"  Findings: {summary['total_findings']}")
-    console.print(f"  Fireteam Waves: {summary['total_fireteam_waves']}")
-    console.print(f"  Techniques: {len(summary['techniques_executed'])}")
-    console.print(f"  PoCs Generated: {summary['pocs_generated']}")
-    console.print(f"  Attack-Surface Nodes: {summary['graph_nodes']}")
-    console.print("=" * 80)
+    out.print("\n" + "=" * 80)
+    out.print("[bold cyan]Engagement Complete[/bold cyan]")
+    out.print(f"  Findings: {summary['total_findings']}")
+    out.print(f"  Fireteam Waves: {summary['total_fireteam_waves']}")
+    out.print(f"  Techniques: {len(summary['techniques_executed'])}")
+    out.print(f"  PoCs Generated: {summary['pocs_generated']}")
+    out.print(f"  Attack-Surface Nodes: {summary['graph_nodes']}")
+    out.print("=" * 80)
 
 
 # ─────────────────────────────────────────────────────────────────────────────

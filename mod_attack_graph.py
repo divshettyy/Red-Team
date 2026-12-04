@@ -1017,14 +1017,14 @@ def render_attack_surface_ascii(engagement_id: str, max_targets: int = 10) -> st
     return "\n".join(lines)
 
 
-def cmd_attack_surface(args):
+def cmd_attack_surface(args, console=None):
     """Display attack-surface topology and prioritized targets."""
-    import sys
-    try:
-        from rich.console import Console
-        console = Console()
-    except ImportError:
-        console = None
+    if console is None:
+        try:
+            from rich.console import Console
+            console = Console()
+        except ImportError:
+            console = None
 
     engagement_name = args.engagement if hasattr(args, 'engagement') and args.engagement else None
 
@@ -1050,18 +1050,42 @@ def cmd_attack_surface(args):
             return
 
         # Get attack surface
-        surface = query_attack_surface(engagement['id'])
+        surface = get_attack_surface(engagement['id'])
+        out_format = getattr(args, 'format', 'ascii')
+        max_targets = getattr(args, 'max_targets', 10)
+        save_path = getattr(args, 'save', None)
 
         # Display
-        if args.rce_paths:
-            output = find_rce_paths(engagement['id'])
+        if getattr(args, 'rce_paths', False):
+            data = find_rce_paths(engagement['id'])
             title = "RCE Attack Paths"
-        elif args.lateral:
-            output = find_lateral_movement_paths(engagement['id'])
+            output = json.dumps(data, indent=2) if out_format == 'json' else (
+                "\n".join(
+                    f"- {p['host'].get('hostname') or p['host'].get('ip')} "
+                    f"({len(p['vulnerabilities'])} vuln(s))"
+                    for p in data
+                ) or "No RCE attack paths discovered."
+            )
+        elif getattr(args, 'lateral', False):
+            data = find_lateral_movement_paths(engagement['id'])
             title = "Lateral Movement Paths"
+            output = json.dumps(data, indent=2) if out_format == 'json' else (
+                "\n".join(
+                    f"- {p['host'].get('hostname') or p['host'].get('ip')} "
+                    f"share={p.get('share')} ({p.get('access_level')})"
+                    for p in data
+                ) or "No lateral movement paths discovered."
+            )
         else:
-            output = render_attack_surface_ascii(engagement['id'])
             title = "Attack Surface Topology"
+            if out_format == 'json':
+                output = json.dumps(surface, indent=2)
+            else:
+                output = render_attack_surface_ascii(engagement['id'], max_targets=max_targets)
+
+        if save_path:
+            with open(save_path, 'w', encoding='utf-8') as f:
+                f.write(json.dumps(surface, indent=2) if out_format == 'json' else output)
 
         if console:
             console.print(f"\n[bold cyan]{title}[/bold cyan]\n")

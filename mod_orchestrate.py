@@ -7,7 +7,11 @@ Reads engagement state, decides next test, executes, repeats
 import json
 from typing import Optional, Dict, Any, List
 from datetime import datetime
-import anthropic
+
+try:
+    import anthropic
+except ImportError:
+    anthropic = None
 
 # Requires: mod_techniques to be loaded
 try:
@@ -159,6 +163,9 @@ def run_orchestration_loop(engagement_name: str, depth: int = 5, max_iterations:
     console.print(f"Depth: {depth} | Max iterations: {max_iterations}")
     console.print("─" * 80)
 
+    if anthropic is None:
+        console.print("[red]anthropic package is required for orchestrate (pip install anthropic)[/red]")
+        return
     client = anthropic.Anthropic()
 
     for iteration in range(max_iterations):
@@ -261,12 +268,13 @@ def run_orchestration_loop(engagement_name: str, depth: int = 5, max_iterations:
     console.print(f"Total findings: {len(list_findings(engagement['id']))}")
 
 
-def cmd_orchestrate(args) -> None:
+def cmd_orchestrate(args, console_arg=None) -> None:
     """Run autonomous orchestration loop."""
+    out = console_arg or _init_globals()
     engagement_name = args.engagement or get_config_value("current_engagement")
 
     if not engagement_name:
-        console.print("[red]No engagement selected. Use 'hakuza switch' or 'hakuza orchestrate --engagement NAME'[/red]")
+        out.print("[red]No engagement selected. Use 'hakuza switch' or 'hakuza orchestrate --engagement NAME'[/red]")
         return
 
     depth = args.depth or 5

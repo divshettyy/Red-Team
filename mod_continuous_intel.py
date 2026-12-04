@@ -255,8 +255,8 @@ class CVEMonitor:
 
         try:
             # NVD API v2.0 query for recent CVEs
-            now = datetime.utcnow()
-            start_date = (now - timedelta(hours=hours)).isoformat() + "Z"
+            now = datetime.now(timezone.utc)
+            start_date = (now - timedelta(hours=hours)).strftime("%Y-%m-%dT%H:%M:%S") + "Z"
 
             params = {
                 "pubStartDate": start_date,

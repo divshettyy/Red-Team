@@ -526,7 +526,10 @@ def generate_poc_for_finding_complete(
         # Step 1b: Fallback to GitHub PoC links
         if fallback_to_links and finding_dict.get("cve_id"):
             try:
-                from mod_poc_discovery import extract_poc_links
+                try:
+                    from mod_poc_discovery import extract_poc_links
+                except ImportError:
+                    from hakuza import extract_poc_links
                 poc_links = extract_poc_links(finding_dict["cve_id"])
                 if poc_links:
                     result["poc_links"] = poc_links
@@ -577,7 +580,7 @@ def generate_poc_for_finding_complete(
 # 5. CLI Commands
 # ─────────────────────────────────────────────────────────────────────────────
 
-def cmd_poc_generate(args) -> None:
+def cmd_poc_generate(args, console=None) -> None:
     """Generate PoC for a specific finding: hakuza poc-generate --finding-id F001"""
 
     finding_id = args.finding_id
@@ -672,7 +675,7 @@ def generate_pocs_batch_parallel(
     return results
 
 
-def cmd_poc_batch(args) -> None:
+def cmd_poc_batch(args, console=None) -> None:
     """Batch-generate PoCs for all open findings in an engagement (parallel optimized)."""
 
     engagement_id = args.engagement or _get_current_engagement()

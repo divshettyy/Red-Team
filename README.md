@@ -4,7 +4,7 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![Last Commit](https://img.shields.io/github/last-commit/divshettyy/Red-Team)](https://github.com/divshettyy/Red-Team/commits/main)
 [![Stars](https://img.shields.io/github/stars/divshettyy/Red-Team?style=social)](https://github.com/divshettyy/Red-Team/stargazers)
-[![Tests](https://img.shields.io/badge/tests-249%20passing-brightgreen)](#testing)
+[![Tests](https://img.shields.io/badge/tests-259%20passing-brightgreen)](#testing)
 [![MITRE ATT&CK](https://img.shields.io/badge/MITRE-ATT%26CK%20Aligned-red)](https://attack.mitre.org/)
 
 **The most capable autonomous penetration testing platform.**  
@@ -65,7 +65,7 @@ python3 hakuza.py master-orchestrate --autonomous
 - **25,000+** lines of production code
 - **7** orchestration phases (planning → recon → enumeration → exploitation → post-exploitation → lateral movement → reporting)
 - **34** vulnerability techniques across web, API, auth, and infrastructure
-- **249** tests covering all major modules
+- **259** tests covering all major modules
 - **300+** findings/second throughput
 - **3** parallel fireteam agents per engagement
 
@@ -136,24 +136,25 @@ python3 hakuza.py master-orchestrate --autonomous
 ## Usage
 
 ```bash
-# Initialize engagement
+# Initialize engagement (and switch to it if needed)
 python3 hakuza.py init myapp --target http://target.local
+python3 hakuza.py switch myapp
 
 # Full autonomous mode
 python3 hakuza.py master-orchestrate --autonomous
 
 # Target-specific scans
-python3 hakuza.py scan myapp --techniques xss,sqli,ssrf
+python3 hakuza.py scan --profile vuln
 
-# View findings
-python3 hakuza.py findings myapp
+# View or export findings
+python3 hakuza.py findings
+python3 hakuza.py findings --export json
 
 # Generate report
-python3 hakuza.py report myapp --format html
-python3 hakuza.py report myapp --format json
+python3 hakuza.py report --html
 
 # Check engagement status
-python3 hakuza.py status myapp
+python3 hakuza.py status
 ```
 
 ---
@@ -161,7 +162,7 @@ python3 hakuza.py status myapp
 ## Testing
 
 ```bash
-# Run all 249 tests
+# Run all 259 tests
 python3 -m pytest -v
 
 # Run a specific module
