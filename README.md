@@ -7,7 +7,7 @@
 [![Tests](https://img.shields.io/badge/tests-259%20passing-brightgreen)](#testing)
 [![MITRE ATT&CK](https://img.shields.io/badge/MITRE-ATT%26CK%20Aligned-red)](https://attack.mitre.org/)
 
-**The most capable autonomous penetration testing platform.**  
+**HAKUZA research platform for authorized security assessments.**  
 Discover vulnerabilities, generate validated PoCs, and map full exploitation chains — without human intervention.
 
 > **Authorized use only.** Run only against systems you own or have written permission to test.
