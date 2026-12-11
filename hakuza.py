@@ -8651,7 +8651,7 @@ def _evidence_section(evidence: str) -> str:
            .replace("<", "&lt;")
            .replace(">", "&gt;"))
     return f"""<div class="evidence-wrapper">
-  <button class="evidence-toggle" onclick="toggleEvidence(this)">
+  <button class="evidence-toggle">
     &#9654; Show Evidence
   </button>
   <pre class="evidence-block" style="display:none"><code>{esc}</code></pre>
@@ -8660,22 +8660,24 @@ def _evidence_section(evidence: str) -> str:
 
 def _finding_card_html(f: dict, idx: int) -> str:
     """Render a single finding as a styled HTML card."""
+    from html import escape
+
     sev = (f.get("severity") or "informational").lower()
     color = _SEV_HTML_COLORS.get(sev, "#8b949e")
     bg = _SEV_HTML_BG.get(sev, "rgba(139,148,158,0.1)")
     short_id = f.get("short_id") or f"F{idx:03d}"
-    title = (f.get("title") or "Untitled Finding").replace("<", "&lt;").replace(">", "&gt;")
+    title = (f.get("title") or "Untitled Finding")
     cvss = f.get("cvss_score")
     cvss_str = f"{cvss:.1f}" if cvss is not None else "N/A"
     cvss_color = ("#f85149" if (cvss or 0) >= 9.0 else
                   "#d29922" if (cvss or 0) >= 7.0 else
                   "#ecc94b" if (cvss or 0) >= 4.0 else
                   "#3fb950")
-    cwe = (f.get("cwe") or "").replace("<", "&lt;")
-    url = (f.get("url") or "").replace("<", "&lt;").replace(">", "&gt;")
+    cwe = (f.get("cwe") or "")
+    url = (f.get("url") or "")
     status = (f.get("status") or "open").capitalize()
-    owasp = (f.get("owasp") or "").replace("<", "&lt;")
-    mitre = (f.get("mitre") or "").replace("<", "&lt;")
+    owasp = (f.get("owasp") or "")
+    mitre = (f.get("mitre") or "")
     desc = (f.get("description") or "No description provided.")
     impact = (f.get("impact") or "Impact not specified.")
     remediation = (f.get("remediation") or "Remediation not specified.")
@@ -8683,36 +8685,36 @@ def _finding_card_html(f: dict, idx: int) -> str:
 
     meta_parts = []
     if cwe:
-        meta_parts.append(f'<span class="meta-tag">CWE: {cwe}</span>')
+        meta_parts.append(f'<span class="meta-tag">CWE: {escape(cwe)}</span>')
     if owasp:
-        meta_parts.append(f'<span class="meta-tag">OWASP: {owasp}</span>')
+        meta_parts.append(f'<span class="meta-tag">OWASP: {escape(owasp)}</span>')
     if mitre:
-        meta_parts.append(f'<span class="meta-tag">MITRE: {mitre}</span>')
+        meta_parts.append(f'<span class="meta-tag">MITRE: {escape(mitre)}</span>')
     if url:
-        meta_parts.append(f'<span class="meta-tag url-tag" title="{url}">URL: {url[:60]}{"…" if len(url)>60 else ""}</span>')
-    meta_parts.append(f'<span class="meta-tag status-tag">{status}</span>')
+        meta_parts.append(f'<span class="meta-tag url-tag" title="{escape(url)}">URL: {escape(url[:60])}{"…" if len(url)>60 else ""}</span>')
+    meta_parts.append(f'<span class="meta-tag status-tag">{escape(status)}</span>')
 
     refs_html = ""
     if refs:
-        refs_esc = refs.replace("<", "&lt;").replace(">", "&gt;")
+        refs_esc = escape(refs)
         refs_html = f"<h4>References</h4><p class='refs-text'>{refs_esc}</p>"
 
-    return f"""<div class="finding-card sev-{sev}" id="finding-{short_id}" style="border-left-color:{color};background:{bg}">
+    return f"""<div class="finding-card sev-{escape(sev)}" id="finding-{escape(str(short_id))}" style="border-left-color:{color};background:{bg}">
   <div class="finding-header">
-    <span class="finding-id">{short_id}</span>
-    <span class="finding-title">{title}</span>
-    <span class="badge" style="background:{color}20;color:{color};border-color:{color}40">{sev.upper()}</span>
+    <span class="finding-id">{escape(str(short_id))}</span>
+    <span class="finding-title">{escape(title)}</span>
+    <span class="badge" style="background:{color}20;color:{color};border-color:{color}40">{escape(sev.upper())}</span>
     <span class="cvss-score" style="color:{cvss_color}" title="CVSS Score">{cvss_str}</span>
   </div>
   <div class="finding-meta">{'  ·  '.join(meta_parts) if meta_parts else ''}</div>
   <div class="finding-body">
     <h4>Description</h4>
-    <p>{desc}</p>
+    <p>{escape(desc)}</p>
     <h4>Business Impact</h4>
-    <p>{impact}</p>
+    <p>{escape(impact)}</p>
     {_evidence_section(f.get("evidence"))}
     <h4>Remediation</h4>
-    <p>{remediation}</p>
+    <p>{escape(remediation)}</p>
     {refs_html}
   </div>
 </div>"""
@@ -8733,6 +8735,10 @@ def _generate_hakuza_html_report(
     Generate a complete standalone HTML pentest report.
     Returns full HTML as a string — no external dependencies.
     """
+    from html import escape
+    from secrets import token_urlsafe
+
+    nonce = token_urlsafe(24)
     now_str = datetime.now().strftime("%Y-%m-%d")
     now_long = datetime.now().strftime("%B %d, %Y")
     client_name = eng.get("client") or eng.get("client_name") or "Confidential Client"
@@ -8755,6 +8761,7 @@ def _generate_hakuza_html_report(
         import markdown2
         md_html = markdown2.markdown(
             markdown_content or "",
+            safe_mode="escape",
             extras=["fenced-code-blocks", "tables", "header-ids",
                     "break-on-newline", "strike", "code-friendly"],
         )
@@ -8775,7 +8782,7 @@ def _generate_hakuza_html_report(
     for m in re.finditer(r'^## (\d+)\. (.+)$', markdown_content or "", re.MULTILINE):
         num, heading = m.group(1), m.group(2).strip()
         anchor = f"section-{num}"
-        nav_items.append(f'<a href="#{anchor}" class="nav-item">{num}. {heading}</a>')
+        nav_items.append(f'<a href="#{anchor}" class="nav-item">{num}. {escape(heading)}</a>')
     nav_html = "\n".join(nav_items)
 
     # Inject section IDs into rendered markdown HTML
@@ -8794,9 +8801,10 @@ def _generate_hakuza_html_report(
     return f"""<!DOCTYPE html>
 <html lang="en">
 <head>
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-{nonce}'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Pentest Report — {client_name} — {now_str}</title>
+  <title>Pentest Report — {escape(client_name)} — {now_str}</title>
   <style>
     /* ===================== RESET & BASE ===================== */
     *, *::before, *::after {{ box-sizing: border-box; margin: 0; padding: 0; }}
@@ -9324,19 +9332,19 @@ def _generate_hakuza_html_report(
       <!-- REPORT HEADER -->
       <header class="report-header">
         <div class="report-title">Penetration Test Report</div>
-        <div class="report-subtitle">{eng_name} &bull; {eng_type} Assessment &bull; {now_long}</div>
+        <div class="report-subtitle">{escape(eng_name)} &bull; {escape(eng_type)} Assessment &bull; {now_long}</div>
         <div class="meta-grid">
           <div class="meta-item">
             <div class="label">Client</div>
-            <div class="value">{client_name}</div>
+            <div class="value">{escape(client_name)}</div>
           </div>
           <div class="meta-item">
             <div class="label">Target</div>
-            <div class="value" style="font-size:13px;word-break:break-all">{target}</div>
+            <div class="value" style="font-size:13px;word-break:break-all">{escape(target)}</div>
           </div>
           <div class="meta-item">
             <div class="label">Lead Assessor</div>
-            <div class="value">{tester}</div>
+            <div class="value">{escape(tester)}</div>
           </div>
           <div class="meta-item">
             <div class="label">Report Date</div>
@@ -9408,7 +9416,7 @@ def _generate_hakuza_html_report(
       <!-- FOOTER -->
       <footer class="report-footer">
         <div>Generated by <strong>HAKUZA Pentest Platform v{_HAKUZA_VERSION}</strong> &bull; {now_str}</div>
-        <div>{tester} &bull; {_TESTER_CREDS}</div>
+        <div>{escape(tester)} &bull; {_TESTER_CREDS}</div>
         <div>Powered by Anthropic Claude AI</div>
         <div>This document is classified CONFIDENTIAL. Unauthorised distribution is prohibited.</div>
         <div class="hakuza-badge">HAKUZA v{_HAKUZA_VERSION}</div>
@@ -9416,8 +9424,11 @@ def _generate_hakuza_html_report(
     </main>
   </div>
 
-  <script>
+  <script nonce="{nonce}">
     // ── Evidence expand/collapse ──────────────────────────────────────────
+    document.querySelectorAll(".evidence-toggle").forEach(function(btn) {{
+      btn.addEventListener("click", function() {{ toggleEvidence(btn); }});
+    }});
     function toggleEvidence(btn) {{
       var block = btn.nextElementSibling;
       if (!block) return;
